@@ -3,7 +3,6 @@ mock_provider "kubernetes" {}
 
 variables {
   name          = "test"
-  project_id    = "test-project"
   workload_pool = "test-project.svc.id.goog"
 }
 
@@ -25,8 +24,8 @@ run "defaults" {
   }
 
   assert {
-    condition     = kubernetes_service_account_v1.app.metadata[0].annotations["iam.gke.io/gcp-service-account"] == google_service_account.app.email
-    error_message = "Workload Identity のため、KSA に Google SA を紐づけること"
+    condition     = contains(keys(kubernetes_service_account_v1.app.metadata[0].annotations), "iam.gke.io/gcp-service-account")
+    error_message = "Workload Identity のため、KSA に Google SA を紐づける annotation があること（値のメールは、plan では未確定）"
   }
 
   assert {

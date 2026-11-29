@@ -3,11 +3,6 @@ variable "name" {
   type        = string
 }
 
-variable "project_id" {
-  description = "プロジェクト ID"
-  type        = string
-}
-
 variable "workload_pool" {
   description = "Workload Identity のプール名（modules/gke の workload_pool）"
   type        = string
