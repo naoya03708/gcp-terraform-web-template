@@ -1,6 +1,6 @@
 # 基本設計書
 
-状態: **フェーズ 1（Cloud Run 構成）実装済み・実機未検証**（GKE Autopilot は未着手）
+状態: **フェーズ 1（Cloud Run 構成）は dev で実機検証済み**（GKE Autopilot は設計のみ）
 要件: [requirements.md](requirements.md) / 設計判断: [adr/](adr/)
 
 > 「実装時に確認」と書いた項目は、GCP の仕様・料金・プロバイダの対応状況を、実装の段階で確認してから確定する。未確認のまま断定しない。
@@ -101,11 +101,34 @@ flowchart LR
 AWS 版では、メトリクスの計算式を自前で組み、ダッシュボードのタイルの期間指定で不具合が出た。GCP 版は、SLO とバーンレートをネイティブ機能に任せて、自前の計算を減らす。ただし、ダッシュボードのタイルは、**実機で障害時の表示を必ず確認する**（受け入れ基準 4）。
 
 ### 3.6 GKE Autopilot（`modules/gke`、第2段階）
-- Autopilot クラスタ（リージョン）を、同じ VPC の別サブネットに作る。Pod のサブネット範囲は、セカンダリ範囲で用意する。実装時に確認。
-- Workload Identity で、Pod にサービスアカウントを紐づける（キーなし）。
-- Deployment + HPA + Service（+ Gateway / Ingress）を、Terraform の `kubernetes` プロバイダか、Helm か、マニフェストで管理するか。 [ADR 0004](adr/0004-compute-cloud-run-then-gke.md) で比較する。
-- SLI は、LB のメトリクス（HTTP(S) LB のログ・メトリクス）を使う。Cloud Run とは SLI の元データが違うため、`modules/monitoring` に、compute に応じた分岐を持たせるかを検討する。
-- 料金: クラスタの管理料と Pod の課金が主になる。実装時に確認。
+
+切り替えは、ルートの `compute = "gke"`（[ADR 0007](adr/0007-compute-switching-variable-vs-separate-root.md)）。`compute = "gke"` のとき、`modules/cloudrun` は作らない。
+
+| 項目 | 設計 |
+| --- | --- |
+| クラスタ | Autopilot（リージョン）。既存の VPC に作り、**Pod とサービス用のセカンダリ範囲**を、サブネットに追加する（`modules/network` に、`compute = "gke"` のときだけ追加。範囲の大きさは、実装時に公式で確認）。Cloud SQL へは、Cloud Run と同じく、private IP で接続する（Pod からの到達性は、実機で確認） |
+| ノードの権限 | 専用のサービスアカウント（最小権限）。既定の Compute SA は使わない |
+| Pod の権限 | Workload Identity で、Kubernetes SA と Google SA を紐づける（キーなし）。Secret Manager の参照権限は、DB の認証情報のシークレット単位 |
+| アプリ | Deployment（startup / readiness probe）、HPA、Service、外部公開は Gateway（または Ingress）。`container_image`、リソース要求、レプリカ数の上限・下限は、変数（Cloud Run と同じ名前をできるだけ使う） |
+| Kubernetes のリソース | Terraform の `kubernetes` プロバイダ（[ADR 0004](adr/0004-compute-cloud-run-then-gke.md)） |
+| DB の認証情報 | Secret Manager から、Pod へ渡す方法（CSI ドライバ、または Secrets Store の機能）は、実装時に公式で確認して決める |
+| SLI | **LB のメトリクス**（`loadbalancing.googleapis.com/https/request_count` の応答クラス、レイテンシ）。Cloud Run の `run.googleapis.com/…` とは、元データが違う。`modules/monitoring` が `compute` を受け取り、SLO のフィルタを切り替える。メトリクス名とラベルは、実装時に公式で確認し、実機で確認する |
+| 公開 | **外部 LB が必須**（Cloud Run の `*.run.app` に当たるものが無い）。ドメインを持たない検証では、**HTTP のみ**（LB の IP）。HTTPS（Google 管理の証明書）は、ドメインが要るため、**検証の予定なし** |
+| 料金 | クラスタの管理料（時間単位）+ Pod の要求量（vCPU・メモリ）+ 外部 LB の転送ルール。金額は、公式で確認してから `docs/cost.md` に書く。検証時のみ起動 |
+
+#### 実装の分け方（PR）
+1. `modules/network` に、セカンダリ範囲（`compute = "gke"` のとき）を追加。
+2. `modules/gke`（クラスタ、SA、Workload Identity）。
+3. Kubernetes のリソース（Deployment・HPA・Service・Gateway）。
+4. ルートの `compute` 変数と結線、`modules/monitoring` の SLI の切り替え。
+5. CI の apply 用 SA のロール追加（`roles/container.admin` など。必要なものは、実装時に確認）、`bootstrap/wif` の更新。
+6. 実機検証（フェーズ 3 と同じ手順: apply → HTTP → 擬似障害 → destroy → 残存確認、時刻と費用の記録）。
+
+#### 未確認（実機で確認する）
+- Pod からの Cloud SQL（private IP）への到達性。
+- Terraform の `kubernetes` プロバイダの、初回の apply と destroy。
+- LB のメトリクスを使った SLO のフィルタ、バーンレートのアラートの動作。
+- Gateway の削除後に、LB や、ヘルスチェックなどが残らないか（残存確認の対象に追加）。
 
 ## 4. セキュリティ設計
 
@@ -164,7 +187,7 @@ AWS 版では、ALB 自身が返す 503 で擬似障害を起こした。GCP 版
 | --- | --- | --- |
 | 0 | 要件定義・基本設計（本書） | 完了 |
 | 1 | Cloud Run 構成の実装（network / cloudrun / cloudsql / monitoring / armor、WIF、CI） | 実装済み（実機未検証） |
-| 2 | GKE Autopilot の追加 | 未着手 |
+| 2 | GKE Autopilot の追加 | 設計済み（実装は未着手） |
 | 3 | 実機検証と、実績の記録 | 未着手 |
 
 ## 9. 要件とのトレーサビリティ
