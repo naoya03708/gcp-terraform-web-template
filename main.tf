@@ -7,8 +7,8 @@ provider "google" {
 data "google_client_config" "default" {}
 
 provider "kubernetes" {
-  host                   = var.compute == "gke" ? "https://${module.gke[0].cluster_endpoint}" : null
-  token                  = var.compute == "gke" ? data.google_client_config.default.access_token : null
+  host  = var.compute == "gke" ? "https://${module.gke[0].cluster_endpoint}" : null
+  token = var.compute == "gke" ? data.google_client_config.default.access_token : null
   # DNS エンドポイントは、クラスタの CA ではなく、公開の CA で検証する想定（公式で未確認。実機で確認する）。
   # このため cluster_ca_certificate は指定しない。
 }
