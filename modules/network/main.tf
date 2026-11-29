@@ -10,6 +10,15 @@ resource "google_compute_subnetwork" "this" {
   network                  = google_compute_network.this.id
   ip_cidr_range            = var.subnet_cidr
   private_ip_google_access = true
+
+  # GKE Autopilot の Pod 用（compute = gke のときだけ）。Service 用の範囲は、GKE の管理に任せる。
+  dynamic "secondary_ip_range" {
+    for_each = var.enable_gke_pod_range ? [1] : []
+    content {
+      range_name    = "${var.name}-pods"
+      ip_cidr_range = var.gke_pod_cidr
+    }
+  }
 }
 
 # Cloud SQL の private IP 用（private services access）。VPC ピアリングで Google 管理の VPC と接続する。

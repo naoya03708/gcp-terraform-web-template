@@ -22,3 +22,8 @@ output "psa_connection_id" {
   description = "private services access の接続 ID（Cloud SQL はこれに依存させる）"
   value       = google_service_networking_connection.psa.id
 }
+
+output "gke_pod_range_name" {
+  description = "GKE Autopilot の Pod 用のセカンダリ範囲の名前（enable_gke_pod_range = false の場合は null）"
+  value       = var.enable_gke_pod_range ? "${var.name}-pods" : null
+}

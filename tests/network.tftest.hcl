@@ -83,3 +83,66 @@ run "rejects_too_small_psa_range" {
 
   expect_failures = [var.psa_prefix_length]
 }
+
+run "gke_pod_range_disabled_by_default" {
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    name   = "test"
+    region = "asia-northeast1"
+  }
+
+  assert {
+    condition     = length(google_compute_subnetwork.this.secondary_ip_range) == 0
+    error_message = "既定では、GKE 用のセカンダリ範囲を作らないこと（Cloud Run 構成に差分を出さない）"
+  }
+
+  assert {
+    condition     = output.gke_pod_range_name == null
+    error_message = "無効のとき、範囲名の出力は null であること"
+  }
+}
+
+run "gke_pod_range_enabled" {
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    name                 = "test"
+    region               = "asia-northeast1"
+    enable_gke_pod_range = true
+  }
+
+  assert {
+    condition     = length(google_compute_subnetwork.this.secondary_ip_range) == 1
+    error_message = "有効のとき、Pod 用のセカンダリ範囲を 1 つだけ作ること（Service 用は作らない）"
+  }
+
+  assert {
+    condition     = output.gke_pod_range_name == "test-pods"
+    error_message = "範囲名が、<name>-pods であること"
+  }
+}
+
+run "gke_pod_range_too_small_is_rejected" {
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    name         = "test"
+    region       = "asia-northeast1"
+    gke_pod_cidr = "10.64.0.0/24"
+  }
+
+  expect_failures = [var.gke_pod_cidr]
+}
