@@ -1,6 +1,6 @@
 # 基本設計書
 
-状態: **フェーズ 1（Cloud Run 構成）実装済み・実機未検証**（GKE Autopilot は設計のみ）
+状態: **フェーズ 1（Cloud Run 構成）は dev で実機検証済み**（GKE Autopilot は設計のみ）
 要件: [requirements.md](requirements.md) / 設計判断: [adr/](adr/)
 
 > 「実装時に確認」と書いた項目は、GCP の仕様・料金・プロバイダの対応状況を、実装の段階で確認してから確定する。未確認のまま断定しない。
@@ -187,7 +187,7 @@ AWS 版では、ALB 自身が返す 503 で擬似障害を起こした。GCP 版
 | --- | --- | --- |
 | 0 | 要件定義・基本設計（本書） | 完了 |
 | 1 | Cloud Run 構成の実装（network / cloudrun / cloudsql / monitoring / armor、WIF、CI） | 実装済み（実機未検証） |
-| 2 | GKE Autopilot の追加 | 未着手 |
+| 2 | GKE Autopilot の追加 | 設計済み（実装は未着手） |
 | 3 | 実機検証と、実績の記録 | 未着手 |
 
 ## 9. 要件とのトレーサビリティ
