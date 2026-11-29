@@ -7,10 +7,6 @@ variables {
   network_id     = "projects/test-project/global/networks/test-vpc"
   subnet_id      = "projects/test-project/regions/asia-northeast1/subnetworks/test-subnet"
   pod_range_name = "test-pods"
-
-  master_authorized_cidrs = {
-    operator = "192.0.2.0/24"
-  }
 }
 
 run "autopilot_defaults" {
@@ -93,7 +89,7 @@ run "invalid_release_channel_is_rejected" {
   expect_failures = [var.release_channel]
 }
 
-run "api_access_is_limited_to_authorized_cidrs" {
+run "dns_endpoint_only_by_default" {
   command = plan
 
   module {
@@ -101,8 +97,37 @@ run "api_access_is_limited_to_authorized_cidrs" {
   }
 
   assert {
-    condition     = length(google_container_cluster.this.master_authorized_networks_config) == 1
-    error_message = "Kubernetes API を、承認済みの CIDR に限ること"
+    condition     = google_container_cluster.this.control_plane_endpoints_config[0].dns_endpoint_config[0].allow_external_traffic == true
+    error_message = "DNS エンドポイント（IAM で守る）を有効にすること"
+  }
+
+  assert {
+    condition     = google_container_cluster.this.control_plane_endpoints_config[0].ip_endpoints_config[0].enabled == false
+    error_message = "master_authorized_cidrs が空なら、IP エンドポイントを無効にすること"
+  }
+
+  assert {
+    condition     = length(google_container_cluster.this.master_authorized_networks_config) == 0
+    error_message = "master_authorized_cidrs が空なら、承認済みネットワークを設定しないこと"
+  }
+}
+
+run "ip_endpoint_is_limited_to_authorized_cidrs" {
+  command = plan
+
+  module {
+    source = "./modules/gke"
+  }
+
+  variables {
+    master_authorized_cidrs = {
+      operator = "192.0.2.0/24"
+    }
+  }
+
+  assert {
+    condition     = google_container_cluster.this.control_plane_endpoints_config[0].ip_endpoints_config[0].enabled == true && length(google_container_cluster.this.master_authorized_networks_config) == 1
+    error_message = "CIDR を指定したときだけ、IP エンドポイントを有効にし、その CIDR に限ること"
   }
 }
 
@@ -117,20 +142,6 @@ run "rejects_open_to_the_world" {
     master_authorized_cidrs = {
       anywhere = "0.0.0.0/0"
     }
-  }
-
-  expect_failures = [var.master_authorized_cidrs]
-}
-
-run "rejects_empty_authorized_cidrs" {
-  command = plan
-
-  module {
-    source = "./modules/gke"
-  }
-
-  variables {
-    master_authorized_cidrs = {}
   }
 
   expect_failures = [var.master_authorized_cidrs]

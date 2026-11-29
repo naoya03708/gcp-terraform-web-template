@@ -4,8 +4,8 @@ output "cluster_name" {
 }
 
 output "cluster_endpoint" {
-  description = "クラスタの API エンドポイント（kubernetes プロバイダの接続先）"
-  value       = google_container_cluster.this.endpoint
+  description = "クラスタの DNS エンドポイント（kubernetes プロバイダの接続先。IAM の認証で使う）"
+  value       = try(google_container_cluster.this.control_plane_endpoints_config[0].dns_endpoint_config[0].endpoint, null)
 }
 
 output "cluster_ca_certificate" {
