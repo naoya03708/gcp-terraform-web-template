@@ -37,14 +37,9 @@ variable "compute" {
 }
 
 variable "gke_master_authorized_cidrs" {
-  description = "compute = gke のとき、Kubernetes API を呼べる CIDR（キーは表示名）。実際の値は、リポジトリに書かず、実行時に渡す（TF_VAR_gke_master_authorized_cidrs）"
+  description = "compute = gke のとき、IP エンドポイントから Kubernetes API を呼べる CIDR（キーは表示名）。空（既定）なら、DNS エンドポイント（IAM で守る）だけを使う。値は、リポジトリに書かず、実行時に渡す（TF_VAR_gke_master_authorized_cidrs）"
   type        = map(string)
   default     = {}
-
-  validation {
-    condition     = var.compute != "gke" || length(var.gke_master_authorized_cidrs) >= 1
-    error_message = "compute = gke の場合は、gke_master_authorized_cidrs に CIDR を 1 つ以上指定してください。"
-  }
 }
 
 variable "gke_min_replicas" {

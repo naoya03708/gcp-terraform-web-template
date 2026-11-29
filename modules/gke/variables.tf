@@ -52,11 +52,12 @@ variable "release_channel" {
 }
 
 variable "master_authorized_cidrs" {
-  description = "Kubernetes API（コントロールプレーン）を呼べる CIDR の一覧（キーは表示名）。既定なし（必須）。実際の値は、リポジトリに書かず、実行時に渡す。GitHub Actions の IP は広く変動するため、CI からの Kubernetes リソースの apply には向かない"
+  description = "IP エンドポイントから Kubernetes API を呼べる CIDR の一覧（キーは表示名）。空（既定）なら、IP エンドポイントを無効にし、DNS エンドポイント（IAM で守る）だけを使う。実際の値は、リポジトリに書かず、実行時に渡す"
   type        = map(string)
+  default     = {}
 
   validation {
-    condition     = length(var.master_authorized_cidrs) >= 1 && alltrue([for c in values(var.master_authorized_cidrs) : can(cidrhost(c, 0))]) && !contains(values(var.master_authorized_cidrs), "0.0.0.0/0")
-    error_message = "master_authorized_cidrs は、有効な CIDR を 1 つ以上含み、0.0.0.0/0 を含まないようにしてください。"
+    condition     = alltrue([for c in values(var.master_authorized_cidrs) : can(cidrhost(c, 0))]) && !contains(values(var.master_authorized_cidrs), "0.0.0.0/0")
+    error_message = "master_authorized_cidrs は、有効な CIDR だけを含み、0.0.0.0/0 を含まないようにしてください。"
   }
 }

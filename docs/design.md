@@ -107,7 +107,7 @@ AWS 版では、メトリクスの計算式を自前で組み、ダッシュボ�
 | 項目 | 設計 |
 | --- | --- |
 | クラスタ | Autopilot（リージョン）。既存の VPC に作り、**Pod 用のセカンダリ範囲**を、サブネットに追加する（`modules/network` に、`compute = "gke"` のときだけ追加。既定は `/20`、`/21` 以上の大きさを必須にする）。Service 用の範囲は、作らない（Autopilot 1.27 以降は、GKE が管理する範囲が既定。[公式](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/alias-ips)）。Cloud SQL へは、Cloud Run と同じく、private IP で接続する（Pod からの到達性は、実機で確認） |
-| Kubernetes API の公開範囲 | **承認済みネットワーク（`master_authorized_cidrs`、必須・既定なし・`0.0.0.0/0` は拒否）で限る**（trivy の GCP-0061）。実際の CIDR は、リポジトリに書かず、実行時に渡す。GitHub Actions の IP は広く変動するため、**CI からの Kubernetes リソースの apply は、この設定では難しい**（手元の apply を前提にする。CI では、クラスタの plan までを想定）。private エンドポイントのみにする案は、踏み台や Cloud NAT が要るため、採用しない |
+| Kubernetes API の入口 | **DNS エンドポイント**（IP の許可リストが不要。IAM の権限 `container.clusters.connect` で守る。[公式](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/network-isolation)）を有効にする。**IP エンドポイントは、`master_authorized_cidrs` を指定したときだけ**有効にし、その CIDR に限る（既定は空 = 無効）。実際の CIDR は、リポジトリに書かず、実行時に渡す。trivy の GCP-0061 は、この理由で許容する（`.trivyignore.yaml`）。Terraform の `kubernetes` プロバイダは、DNS エンドポイントに、IAM のトークンで接続する（証明書の検証方式は、実機で確認する） |
 | ノードの権限 | 専用のサービスアカウント（最小権限）。既定の Compute SA は使わない |
 | Pod の権限 | Workload Identity で、Kubernetes SA と Google SA を紐づける（キーなし）。Secret Manager の参照権限は、DB の認証情報のシークレット単位 |
 | アプリ | Deployment（startup / readiness probe）、HPA、Service、外部公開は Gateway（または Ingress）。`container_image`、リソース要求、レプリカ数の上限・下限は、変数（Cloud Run と同じ名前をできるだけ使う） |
@@ -126,10 +126,9 @@ AWS 版では、メトリクスの計算式を自前で組み、ダッシュボ�
 6. 実機検証（フェーズ 3 と同じ手順: apply → HTTP → 擬似障害 → destroy → 残存確認、時刻と費用の記録）。
 
 #### CI の範囲（`compute = gke`）
-- **`compute = gke` は、手元の apply が前提**。CI（`terraform-plan` / `terraform-deploy`）は、`compute = cloudrun`（既定）を扱う。
-- 理由: Kubernetes API は、承認済みネットワーク（手元の IP）に限っている。GitHub Actions の IP は、そこに入らないため、同じルートで `compute = gke` を CI から plan / apply すると、Kubernetes のリソースの段階で接続できずに失敗する。クラスタの権限だけを足しても、CI から GKE を扱えるようにはならない。
-- このため、**apply 用 SA（`bootstrap/wif`）に、GKE のロールを足さない**。`roles/container.admin` は、Kubernetes API のオブジェクトも全権で操作できる見込みで（公式で未確認）、CI の権限としては強すぎる。
-- CI から GKE を扱いたくなったら、次のどれかを、そのとき設計する: ルートを分ける（クラスタと、Kubernetes のリソース）、固定 IP のランナーを使う、private エンドポイントにする。必要なロールは、公式を確認して決める（クラスタの管理だけなら、`roles/container.clusterAdmin` が候補）。
+- 当面、**`compute = gke` は、手元の apply が前提**。CI（`terraform-plan` / `terraform-deploy`）は、`compute = cloudrun`（既定）を扱う。**apply 用 SA（`bootstrap/wif`）に、GKE のロールを足さない**。
+- 以前は、「GitHub Actions の IP が承認済みネットワークに入らないため、CI から Kubernetes API に届かない」ことを理由にしていた。**DNS エンドポイント（IAM で守る）を採用したため、この理由は、技術的には解消した**（ただし、CI から実際に動くかは、未検証）。
+- それでも、足さない理由: `roles/container.admin` は、Kubernetes API のオブジェクトも全権で操作できる見込みで（公式で未確認）、CI の権限としては強い。CI から GKE を扱うときは、必要最小のロールを、公式で確認して決める（クラスタの管理だけなら、`roles/container.clusterAdmin` が候補。Kubernetes のリソースの操作には、RBAC の権限も要る）。
 
 #### 未確認（実機で確認する）
 - Pod からの Cloud SQL（private IP）への到達性。

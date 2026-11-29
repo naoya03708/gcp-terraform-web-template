@@ -35,13 +35,28 @@ resource "google_container_cluster" "this" {
     cluster_secondary_range_name = var.pod_range_name
   }
 
-  # Kubernetes API を呼べる範囲を、承認済みの CIDR に限る（認証は別途必須）。
-  master_authorized_networks_config {
-    dynamic "cidr_blocks" {
-      for_each = var.master_authorized_cidrs
-      content {
-        display_name = cidr_blocks.key
-        cidr_block   = cidr_blocks.value
+  # Kubernetes API への入口。
+  # - DNS エンドポイント: IP の許可リストは不要。IAM の権限（container.clusters.connect）で守る。
+  # - IP エンドポイント: master_authorized_cidrs を指定したときだけ有効にし、その CIDR に限る。
+  control_plane_endpoints_config {
+    dns_endpoint_config {
+      allow_external_traffic = true
+    }
+
+    ip_endpoints_config {
+      enabled = length(var.master_authorized_cidrs) > 0
+    }
+  }
+
+  dynamic "master_authorized_networks_config" {
+    for_each = length(var.master_authorized_cidrs) > 0 ? [1] : []
+    content {
+      dynamic "cidr_blocks" {
+        for_each = var.master_authorized_cidrs
+        content {
+          display_name = cidr_blocks.key
+          cidr_block   = cidr_blocks.value
+        }
       }
     }
   }

@@ -1,2 +1,9 @@
 # 意図的に許容している指摘。理由を必ず記載し、解消できたら削除する。
-misconfigurations: []
+misconfigurations:
+  - id: AVD-GCP-0061
+    paths:
+      - modules/gke/main.tf
+    statement: >-
+      master_authorized_cidrs が空（既定）のとき、IP エンドポイントを無効にし、DNS エンドポイント
+      （IAM の権限 container.clusters.connect で守る）だけを使うため、承認済みネットワークは設定しない。
+      CIDR を指定した場合は、IP エンドポイントを有効にし、その CIDR に限る。
