@@ -35,6 +35,17 @@ resource "google_container_cluster" "this" {
     cluster_secondary_range_name = var.pod_range_name
   }
 
+  # Kubernetes API を呼べる範囲を、承認済みの CIDR に限る（認証は別途必須）。
+  master_authorized_networks_config {
+    dynamic "cidr_blocks" {
+      for_each = var.master_authorized_cidrs
+      content {
+        display_name = cidr_blocks.key
+        cidr_block   = cidr_blocks.value
+      }
+    }
+  }
+
   release_channel {
     channel = var.release_channel
   }

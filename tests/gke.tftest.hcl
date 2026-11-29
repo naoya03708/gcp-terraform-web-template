@@ -7,6 +7,10 @@ variables {
   network_id     = "projects/test-project/global/networks/test-vpc"
   subnet_id      = "projects/test-project/regions/asia-northeast1/subnetworks/test-subnet"
   pod_range_name = "test-pods"
+
+  master_authorized_cidrs = {
+    operator = "192.0.2.0/24"
+  }
 }
 
 run "autopilot_defaults" {
@@ -87,4 +91,47 @@ run "invalid_release_channel_is_rejected" {
   }
 
   expect_failures = [var.release_channel]
+}
+
+run "api_access_is_limited_to_authorized_cidrs" {
+  command = plan
+
+  module {
+    source = "./modules/gke"
+  }
+
+  assert {
+    condition     = length(google_container_cluster.this.master_authorized_networks_config) == 1
+    error_message = "Kubernetes API を、承認済みの CIDR に限ること"
+  }
+}
+
+run "rejects_open_to_the_world" {
+  command = plan
+
+  module {
+    source = "./modules/gke"
+  }
+
+  variables {
+    master_authorized_cidrs = {
+      anywhere = "0.0.0.0/0"
+    }
+  }
+
+  expect_failures = [var.master_authorized_cidrs]
+}
+
+run "rejects_empty_authorized_cidrs" {
+  command = plan
+
+  module {
+    source = "./modules/gke"
+  }
+
+  variables {
+    master_authorized_cidrs = {}
+  }
+
+  expect_failures = [var.master_authorized_cidrs]
 }
