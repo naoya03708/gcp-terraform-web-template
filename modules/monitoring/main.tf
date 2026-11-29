@@ -14,8 +14,8 @@ locals {
   : "metric.type=\"run.googleapis.com/request_latencies\" ${local.run_resource}")
 
   # ダッシュボードの「コンピュートの規模」のタイル
-  scale_title  = var.compute == "gke" ? "Pod CPU usage (cores)" : "Cloud Run instance count"
-  scale_filter = var.compute == "gke" ? "metric.type=\"kubernetes.io/container/cpu/core_usage_time\" resource.type=\"k8s_container\" resource.labels.namespace_name=\"${var.name}\"" : "metric.type=\"run.googleapis.com/container/instance_count\" ${local.run_resource}"
+  scale_title   = var.compute == "gke" ? "Pod CPU usage (cores)" : "Cloud Run instance count"
+  scale_filter  = var.compute == "gke" ? "metric.type=\"kubernetes.io/container/cpu/core_usage_time\" resource.type=\"k8s_container\" resource.labels.namespace_name=\"${var.name}\"" : "metric.type=\"run.googleapis.com/container/instance_count\" ${local.run_resource}"
   scale_aligner = var.compute == "gke" ? "ALIGN_RATE" : "ALIGN_MAX"
 
   # alarm_email が未設定なら通知チャネルを作らない。
