@@ -53,7 +53,7 @@ ENV=dev terragrunt destroy                 # 検証が終わったら、必ず�
 
 | 症状 | 原因と、待ち時間の上限 | 対処 |
 | --- | --- | --- |
-| サブネットの削除が `already being used by …serverless-ipv4-cloudrun-…` で失敗 | Cloud Run が、サービスの削除後に、IP アドレスを解放するまでの待ち。公式は「**1〜2 時間**待つ」（[Direct VPC egress](https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc)）。今回は、9 時間以内に消えた | 2 時間以上あけて、再実行する |
+| サブネットの削除が `already being used by …serverless-ipv4-cloudrun-…` で失敗 | Cloud Run が、サービスの削除後に、IP アドレスを解放するまでの待ち。公式は「**1〜2 時間**待つ」（[Direct VPC egress](https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc)）。実機では、1 回目（2026-11-24）は 9 時間以内に消えたが、2 回目（2026-11-26 に失敗）は、**3 日後（11-29）に確認したときに消えていた**（消えた時刻は不明。**待ち時間は、ばらつく**） | アドレスが消えたことを、`gcloud compute addresses list` で確認（`serverless-ipv4-…` が無いこと）してから、再実行する。時間では、判断しない |
 | Service Networking の接続が `…are still using this connection` で失敗 | Cloud SQL の削除は、成功を返しても、**プロデューサー側のリソースは、4 日後に削除**される。その間、接続は削除できない（公式: "the service waits for four days before deleting the service producer resources"、"If you try to delete the connection during the waiting period, the deletion fails"。[Configure private services access](https://docs.cloud.google.com/vpc/docs/configure-private-services-access) の「Delete a private connection」）。**最大 4 日** | 下の「選択肢」 |
 
 **接続の削除が詰まった場合の選択肢**
@@ -88,6 +88,7 @@ dev 環境を、実際の GCP（無料トライアル、東京）に apply し�
 | --- | --- |
 | 静的チェック・単体テスト | `terraform fmt` / `validate`、`terragrunt hcl fmt`、tflint、trivy、actionlint、`terraform test` 30 件（モックプロバイダ） |
 | state バケット | Terragrunt 0.77.22 が、GCS バケットを自動作成（東京、均一なバケットレベルのアクセス、バージョニング有効）。ADR 0001 |
+| CI でゼロから apply（dev） | main へのマージ（PR #16）で起動。apply 用 SA（Environment `dev`）が、37 リソースを、エラーなしで作成（約 12 分、2026-11-26）。ロールは足りた |
 | apply（手元） | 37 リソース、12:57:43〜13:11:09（約 13 分 26 秒）。Service Networking と Cloud SQL（`db-f1-micro`）を含め、一度で成功 |
 | HTTPS | HTTP 200、証明書の検証に成功。150 件のリクエストが、すべて 200（スケールゼロからの 1 回目は 0.42 秒） |
 | 擬似障害 | 5xx だけを返す小さなサーバ（公式の `python` イメージ）へ、一時的に差し替え。5xx を 640 件発生 |
@@ -113,7 +114,6 @@ dev 環境を、実際の GCP（無料トライアル、東京）に apply し�
 
 | 未検証 | 理由・備考 |
 | --- | --- |
-| CI でゼロから 37 リソースを apply（apply 用 SA のロールが足りるか） | 手元の apply は、自分の権限で行った。CI の apply は、更新の 5 件だけ確認した |
 | prod 環境（Cloud SQL の高可用、常時 1 台の Cloud Run、`db-custom-1-3840`） | 実環境で未確認 |
 | 外部 HTTPS LB と Cloud Armor | ドメインを持っていないため、**実機検証の予定なし** |
 | ダッシュボードの画面での見た目 | API でクエリと数値のみ確認 |
