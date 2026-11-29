@@ -64,7 +64,7 @@ resource "google_container_cluster" "this" {
     }
   }
 
-  # Workload Identity は、Autopilot の既定で有効（公式の記載が確認できていないため、実機で確認する）。
+  # Workload Identity は、Autopilot では常に有効（公式: "In Autopilot, Workload Identity Federation for GKE is always enabled."）。
   # このため workload_identity_config は、明示しない。
 
   depends_on = [google_project_iam_member.nodes]
