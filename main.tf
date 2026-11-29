@@ -3,6 +3,15 @@ provider "google" {
   region  = var.region
 }
 
+# compute = gke のときだけ使う。クラスタの作成と同じ apply では、接続先が未確定になる（ADR 0004。実機で確認する）。
+data "google_client_config" "default" {}
+
+provider "kubernetes" {
+  host                   = var.compute == "gke" ? "https://${module.gke[0].cluster_endpoint}" : null
+  token                  = var.compute == "gke" ? data.google_client_config.default.access_token : null
+  cluster_ca_certificate = var.compute == "gke" ? base64decode(module.gke[0].cluster_ca_certificate) : null
+}
+
 locals {
   name = "${var.project}-${var.env}"
 
@@ -10,6 +19,7 @@ locals {
   apis = [
     "compute.googleapis.com",
     "run.googleapis.com",
+    "container.googleapis.com",
     "sqladmin.googleapis.com",
     "servicenetworking.googleapis.com",
     "secretmanager.googleapis.com",
@@ -37,6 +47,8 @@ module "network" {
   subnet_cidr = var.subnet_cidr
   enable_nat  = var.enable_nat
 
+  enable_gke_pod_range = var.compute == "gke"
+
   depends_on = [google_project_service.this]
 }
 
@@ -58,7 +70,15 @@ module "cloudsql" {
   depends_on = [module.network]
 }
 
+# compute 変数の導入で、アドレスが module.cloudrun から module.cloudrun[0] に変わった。
+# 構築済みの環境で、Cloud Run を作り直さないための移動。
+moved {
+  from = module.cloudrun
+  to   = module.cloudrun[0]
+}
+
 module "cloudrun" {
+  count  = var.compute == "cloudrun" ? 1 : 0
   source = "./modules/cloudrun"
 
   name                  = local.name
@@ -92,12 +112,57 @@ module "cloudrun" {
   }
 }
 
+# compute = gke: GKE Autopilot（クラスタと、アプリの Kubernetes リソース）
+module "gke" {
+  count  = var.compute == "gke" ? 1 : 0
+  source = "./modules/gke"
+
+  name                    = local.name
+  project_id              = var.gcp_project_id
+  region                  = var.region
+  network_id              = module.network.network_id
+  subnet_id               = module.network.subnet_id
+  pod_range_name          = module.network.gke_pod_range_name
+  deletion_protection     = var.deletion_protection
+  master_authorized_cidrs = var.gke_master_authorized_cidrs
+
+  depends_on = [google_project_service.this]
+}
+
+module "gke_app" {
+  count  = var.compute == "gke" ? 1 : 0
+  source = "./modules/gke_app"
+
+  name              = local.name
+  workload_pool     = module.gke[0].workload_pool
+  container_image   = var.container_image
+  container_port    = var.container_port
+  health_check_path = var.health_check_path
+  min_replicas      = var.gke_min_replicas
+  max_replicas      = var.gke_max_replicas
+
+  environment = {
+    DB_HOST = module.cloudsql.private_ip_address
+    DB_PORT = "5432"
+    DB_NAME = module.cloudsql.db_name
+    DB_USER = module.cloudsql.db_user
+  }
+
+  secrets = {
+    DB_PASSWORD = {
+      secret_id = module.cloudsql.password_secret_id
+      version   = module.cloudsql.password_secret_version
+    }
+  }
+}
+
 module "monitoring" {
   source = "./modules/monitoring"
 
   name                     = local.name
   project_id               = var.gcp_project_id
-  service_name             = module.cloudrun.service_name
+  compute                  = var.compute
+  service_name             = var.compute == "gke" ? local.name : module.cloudrun[0].service_name
   db_instance_name         = module.cloudsql.instance_name
   slo_availability_target  = var.slo_availability_target
   slo_latency_target       = var.slo_latency_target
@@ -112,7 +177,7 @@ module "armor" {
 
   name         = local.name
   region       = var.region
-  service_name = module.cloudrun.service_name
+  service_name = module.cloudrun[0].service_name
   domain_name  = var.domain_name
   enable_armor = var.enable_armor
 }

@@ -135,3 +135,39 @@ run "rejects_rolling_period_above_30" {
 
   expect_failures = [var.slo_rolling_period_days]
 }
+
+run "gke_uses_load_balancer_metrics" {
+  command = plan
+
+  module {
+    source = "./modules/monitoring"
+  }
+
+  variables {
+    compute = "gke"
+  }
+
+  assert {
+    condition     = strcontains(google_monitoring_slo.availability.request_based_sli[0].good_total_ratio[0].total_service_filter, "loadbalancing.googleapis.com/https/request_count")
+    error_message = "compute = gke では、可用性の SLI の元データを LB のメトリクスにすること"
+  }
+
+  assert {
+    condition     = !strcontains(google_monitoring_slo.availability.request_based_sli[0].good_total_ratio[0].total_service_filter, "run.googleapis.com")
+    error_message = "compute = gke では、Cloud Run のメトリクスを使わないこと"
+  }
+}
+
+run "rejects_unknown_compute" {
+  command = plan
+
+  module {
+    source = "./modules/monitoring"
+  }
+
+  variables {
+    compute = "vm"
+  }
+
+  expect_failures = [var.compute]
+}
