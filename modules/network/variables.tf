@@ -35,3 +35,20 @@ variable "enable_nat" {
   type        = bool
   default     = false
 }
+
+variable "enable_gke_pod_range" {
+  description = "true の場合、GKE Autopilot の Pod 用のセカンダリ範囲をサブネットに追加する（既定は無効。compute = gke のときに有効化する）"
+  type        = bool
+  default     = false
+}
+
+variable "gke_pod_cidr" {
+  description = "GKE Autopilot の Pod 用のセカンダリ範囲。公式は /28 以上の大きさを許すが、/21 より小さいと Pod の IP が枯渇しやすいため、/21 以上の大きさを必須にする。Service 用の範囲は、GKE が管理する既定（Autopilot 1.27 以降）を使うため、作らない"
+  type        = string
+  default     = "10.64.0.0/20"
+
+  validation {
+    condition     = can(cidrhost(var.gke_pod_cidr, 0)) && tonumber(split("/", var.gke_pod_cidr)[1]) <= 21
+    error_message = "gke_pod_cidr は有効な CIDR で、プレフィックス長が /21 以下（/21 以上の大きさ）である必要があります。"
+  }
+}

@@ -106,7 +106,7 @@ AWS 版では、メトリクスの計算式を自前で組み、ダッシュボ�
 
 | 項目 | 設計 |
 | --- | --- |
-| クラスタ | Autopilot（リージョン）。既存の VPC に作り、**Pod とサービス用のセカンダリ範囲**を、サブネットに追加する（`modules/network` に、`compute = "gke"` のときだけ追加。範囲の大きさは、実装時に公式で確認）。Cloud SQL へは、Cloud Run と同じく、private IP で接続する（Pod からの到達性は、実機で確認） |
+| クラスタ | Autopilot（リージョン）。既存の VPC に作り、**Pod 用のセカンダリ範囲**を、サブネットに追加する（`modules/network` に、`compute = "gke"` のときだけ追加。既定は `/20`、`/21` 以上の大きさを必須にする）。Service 用の範囲は、作らない（Autopilot 1.27 以降は、GKE が管理する範囲が既定。[公式](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/alias-ips)）。Cloud SQL へは、Cloud Run と同じく、private IP で接続する（Pod からの到達性は、実機で確認） |
 | ノードの権限 | 専用のサービスアカウント（最小権限）。既定の Compute SA は使わない |
 | Pod の権限 | Workload Identity で、Kubernetes SA と Google SA を紐づける（キーなし）。Secret Manager の参照権限は、DB の認証情報のシークレット単位 |
 | アプリ | Deployment（startup / readiness probe）、HPA、Service、外部公開は Gateway（または Ingress）。`container_image`、リソース要求、レプリカ数の上限・下限は、変数（Cloud Run と同じ名前をできるだけ使う） |
