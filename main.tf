@@ -70,6 +70,13 @@ module "cloudsql" {
   depends_on = [module.network]
 }
 
+# compute 変数の導入で、アドレスが module.cloudrun から module.cloudrun[0] に変わった。
+# 構築済みの環境で、Cloud Run を作り直さないための移動。
+moved {
+  from = module.cloudrun
+  to   = module.cloudrun[0]
+}
+
 module "cloudrun" {
   count  = var.compute == "cloudrun" ? 1 : 0
   source = "./modules/cloudrun"
