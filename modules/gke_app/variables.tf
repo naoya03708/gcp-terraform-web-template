@@ -44,7 +44,7 @@ variable "memory" {
 }
 
 variable "min_replicas" {
-  description = "HPA の最小レプリカ数。0 にはできない（Autopilot でも、Pod が無いと課金は小さいが、LB のヘルスチェックが既定に戻る）"
+  description = "HPA の最小レプリカ数。1 以上にする（公式: レプリカが 0 になると、LB のヘルスチェックは、readinessProbe ではなく既定のものになる）"
   type        = number
   default     = 1
 
