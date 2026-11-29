@@ -2,9 +2,21 @@ locals {
   # Cloud Run のメトリクスの共通の絞り込み条件
   run_resource = "resource.type=\"cloud_run_revision\" resource.labels.service_name=\"${var.service_name}\""
 
-  total_filter   = "metric.type=\"run.googleapis.com/request_count\" ${local.run_resource}"
-  bad_filter     = "${local.total_filter} metric.labels.response_code_class=\"5xx\""
-  latency_filter = "metric.type=\"run.googleapis.com/request_latencies\" ${local.run_resource}"
+  # compute = gke の SLI は、外部 Application Load Balancer のメトリクス。
+  # ⚠ メトリクス名とラベル（特に response_code_class が整数か文字列か）は、公式で確認できていない。実機で確認するまで信用しない。
+  # LB は、プロジェクトに 1 つだけの前提（Ingress が作る URL map の名前は自動生成のため、名前では絞れない）。
+  lb_resource = "resource.type=\"https_lb_rule\""
+
+  total_filter = var.compute == "gke" ? "metric.type=\"loadbalancing.googleapis.com/https/request_count\" ${local.lb_resource}" : "metric.type=\"run.googleapis.com/request_count\" ${local.run_resource}"
+  bad_filter   = var.compute == "gke" ? "${local.total_filter} metric.labels.response_code_class=500" : "${local.total_filter} metric.labels.response_code_class=\"5xx\""
+  latency_filter = (var.compute == "gke"
+    ? "metric.type=\"loadbalancing.googleapis.com/https/total_latencies\" ${local.lb_resource}"
+  : "metric.type=\"run.googleapis.com/request_latencies\" ${local.run_resource}")
+
+  # ダッシュボードの「コンピュートの規模」のタイル
+  scale_title  = var.compute == "gke" ? "Pod CPU usage (cores)" : "Cloud Run instance count"
+  scale_filter = var.compute == "gke" ? "metric.type=\"kubernetes.io/container/cpu/core_usage_time\" resource.type=\"k8s_container\" resource.labels.namespace_name=\"${var.name}\"" : "metric.type=\"run.googleapis.com/container/instance_count\" ${local.run_resource}"
+  scale_aligner = var.compute == "gke" ? "ALIGN_RATE" : "ALIGN_MAX"
 
   # alarm_email が未設定なら通知チャネルを作らない。
   # 変数の値は plan に出さない運用のため、有無の判定だけを非 sensitive にして count に使う。
@@ -387,17 +399,17 @@ resource "google_monitoring_dashboard" "this" {
           width  = 6
           height = 4
           widget = {
-            title = "Cloud Run instance count"
+            title = local.scale_title
             xyChart = {
               dataSets = [{
                 plotType   = "LINE"
                 targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/container/instance_count\" ${local.run_resource}"
+                    filter = local.scale_filter
                     aggregation = {
                       alignmentPeriod    = "60s"
-                      perSeriesAligner   = "ALIGN_MAX"
+                      perSeriesAligner   = local.scale_aligner
                       crossSeriesReducer = "REDUCE_SUM"
                     }
                   }

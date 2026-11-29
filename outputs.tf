@@ -28,14 +28,24 @@ output "db_password_secret_id" {
   value       = module.cloudsql.password_secret_id
 }
 
+output "compute" {
+  description = "使っているコンピュート（cloudrun / gke）"
+  value       = var.compute
+}
+
 output "app_url" {
-  description = "アプリの URL（*.run.app。HTTPS）"
-  value       = module.cloudrun.url
+  description = "アプリの URL。cloudrun: *.run.app（HTTPS）。gke: 外部 LB の IP（HTTP のみ。割り当て前は null）"
+  value       = var.compute == "gke" ? (module.gke_app[0].ingress_ip == null ? null : "http://${module.gke_app[0].ingress_ip}") : module.cloudrun[0].url
 }
 
 output "cloudrun_service_name" {
-  description = "Cloud Run サービス名"
-  value       = module.cloudrun.service_name
+  description = "Cloud Run サービス名（compute = gke では null）"
+  value       = var.compute == "cloudrun" ? module.cloudrun[0].service_name : null
+}
+
+output "gke_cluster_name" {
+  description = "GKE クラスタ名（compute = cloudrun では null）"
+  value       = var.compute == "gke" ? module.gke[0].cluster_name : null
 }
 
 output "dashboard_id" {

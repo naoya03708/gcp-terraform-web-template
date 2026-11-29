@@ -9,8 +9,19 @@ variable "project_id" {
 }
 
 variable "service_name" {
-  description = "監視対象の Cloud Run サービス名"
+  description = "監視対象のサービス名（Cloud Run のサービス名。compute = gke では、名前の組み立てにだけ使う）"
   type        = string
+}
+
+variable "compute" {
+  description = "コンピュートの種類。SLI の元データを切り替える（cloudrun: Cloud Run のメトリクス、gke: 外部 Application Load Balancer のメトリクス）"
+  type        = string
+  default     = "cloudrun"
+
+  validation {
+    condition     = contains(["cloudrun", "gke"], var.compute)
+    error_message = "compute は cloudrun または gke を指定してください。"
+  }
 }
 
 variable "db_instance_name" {

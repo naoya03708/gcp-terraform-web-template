@@ -24,6 +24,41 @@ variable "gcp_project_id" {
   type        = string
 }
 
+# --- コンピュート ---
+variable "compute" {
+  description = "コンピュートの種類。cloudrun（既定）または gke（GKE Autopilot）。ADR 0007"
+  type        = string
+  default     = "cloudrun"
+
+  validation {
+    condition     = contains(["cloudrun", "gke"], var.compute)
+    error_message = "compute は cloudrun または gke を指定してください。"
+  }
+}
+
+variable "gke_master_authorized_cidrs" {
+  description = "compute = gke のとき、Kubernetes API を呼べる CIDR（キーは表示名）。実際の値は、リポジトリに書かず、実行時に渡す（TF_VAR_gke_master_authorized_cidrs）"
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = var.compute != "gke" || length(var.gke_master_authorized_cidrs) >= 1
+    error_message = "compute = gke の場合は、gke_master_authorized_cidrs に CIDR を 1 つ以上指定してください。"
+  }
+}
+
+variable "gke_min_replicas" {
+  description = "compute = gke のときの、最小レプリカ数（1 以上）"
+  type        = number
+  default     = 1
+}
+
+variable "gke_max_replicas" {
+  description = "compute = gke のときの、最大レプリカ数"
+  type        = number
+  default     = 3
+}
+
 # --- ネットワーク ---
 variable "subnet_cidr" {
   description = "Cloud Run（Direct VPC egress）用サブネットの CIDR（/26 以上の大きさ）"
@@ -145,6 +180,11 @@ variable "enable_lb" {
   description = "true の場合、外部 HTTPS LB を作成し、Cloud Run への入口を LB 経由のみに絞る。domain_name が必須（費用が増える）"
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.enable_lb || var.compute == "cloudrun"
+    error_message = "enable_lb（外部 LB + Cloud Armor）は、compute = cloudrun のときだけ使えます（GKE は、Ingress が外部 LB を作ります）。"
+  }
 }
 
 variable "enable_armor" {
