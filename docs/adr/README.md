@@ -12,4 +12,4 @@
 | [0004](0004-compute-cloud-run-then-gke.md) | コンピュートは Cloud Run を先に、GKE Autopilot を後から追加する | Accepted |
 | [0005](0005-cloud-sql-private-ip-and-secret-manager.md) | Cloud SQL は private IP のみとし、秘密情報は Secret Manager に置く | Accepted |
 | [0006](0006-workload-identity-federation-and-sa-scope.md) | Workload Identity Federation で認証し、apply 用の権限は割り切る | Accepted |
-| [0007](0007-compute-switching-variable-vs-separate-root.md) | コンピュートの切り替え方式（変数か、別ルートか） | Proposed |
+| [0007](0007-compute-switching-variable-vs-separate-root.md) | コンピュートの切り替え方式（変数か、別ルートか） | Accepted（変数で出し分け） |

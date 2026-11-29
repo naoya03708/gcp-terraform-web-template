@@ -17,7 +17,7 @@ Cloud Run + Cloud SQL（PostgreSQL、private IP のみ）+ VPC + SLO ベース�
 | CI/CD | GitHub Actions（fmt / validate / lint / trivy / test、PR で plan、main→dev、タグ→prod）。認証は Workload Identity Federation（長期キーなし） |
 | 任意機能 | 外部 HTTPS LB + Cloud Armor（`enable_lb`、既定は無効。ドメインが必要） |
 
-GKE Autopilot は、第 2 段階として追加する予定です（未着手）。
+GKE Autopilot は、第 2 段階として追加する予定です（設計済み・実装は未着手。`compute = "gke"` の変数で切り替える。[設計](docs/design.md)）。
 
 ## ドキュメント
 
@@ -132,7 +132,7 @@ dev 環境を、実際の GCP（無料トライアル、東京）に apply し�
 | --- | --- | --- |
 | 0 | 要件定義・基本設計 | 完了 |
 | 1 | Cloud Run 構成の実装 | 完了（実機未検証） |
-| 2 | GKE Autopilot の追加 | 未着手 |
+| 2 | GKE Autopilot の追加 | 設計済み（実装は未着手） |
 | 3 | 実機検証と実績の記録 | dev は完了（費用の実績は約 11 円、`docs/cost.md`）。prod・外部 LB と Cloud Armor は未検証 |
 
 ## ライセンス
