@@ -125,6 +125,12 @@ AWS 版では、メトリクスの計算式を自前で組み、ダッシュボ�
 5. CI の apply 用 SA のロール追加（`roles/container.admin` など。必要なものは、実装時に確認）、`bootstrap/wif` の更新。
 6. 実機検証（フェーズ 3 と同じ手順: apply → HTTP → 擬似障害 → destroy → 残存確認、時刻と費用の記録）。
 
+#### CI の範囲（`compute = gke`）
+- **`compute = gke` は、手元の apply が前提**。CI（`terraform-plan` / `terraform-deploy`）は、`compute = cloudrun`（既定）を扱う。
+- 理由: Kubernetes API は、承認済みネットワーク（手元の IP）に限っている。GitHub Actions の IP は、そこに入らないため、同じルートで `compute = gke` を CI から plan / apply すると、Kubernetes のリソースの段階で接続できずに失敗する。クラスタの権限だけを足しても、CI から GKE を扱えるようにはならない。
+- このため、**apply 用 SA（`bootstrap/wif`）に、GKE のロールを足さない**。`roles/container.admin` は、Kubernetes API のオブジェクトも全権で操作できる見込みで（公式で未確認）、CI の権限としては強すぎる。
+- CI から GKE を扱いたくなったら、次のどれかを、そのとき設計する: ルートを分ける（クラスタと、Kubernetes のリソース）、固定 IP のランナーを使う、private エンドポイントにする。必要なロールは、公式を確認して決める（クラスタの管理だけなら、`roles/container.clusterAdmin` が候補）。
+
 #### 未確認（実機で確認する）
 - Pod からの Cloud SQL（private IP）への到達性。
 - Terraform の `kubernetes` プロバイダの、初回の apply と destroy。
