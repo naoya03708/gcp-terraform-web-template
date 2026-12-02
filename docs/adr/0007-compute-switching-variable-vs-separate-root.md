@@ -1,6 +1,6 @@
 # 0007. コンピュートの切り替え方式（変数で出し分ける）
 
-状態: Accepted（第2段階の実装前に確定。実機では未検証）
+状態: Accepted（`compute = gke` の dev 検証は実施済み。`cloudrun` との切り替えで、既存の Cloud Run の plan に差分が出ないことは、CI で確認）
 
 ## 背景
 Cloud Run と GKE Autopilot を、同じテンプレートで提供する。切り替え方式が、コードの複雑さと、テストの量に影響する。

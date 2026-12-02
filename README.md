@@ -2,7 +2,7 @@
 
 Google Cloud 上の Web アプリ向けインフラを、Terraform / Terragrunt で再利用できるテンプレートです。[AWS 版](https://github.com/naoya03708/aws-terraform-web-template)の GCP 版にあたります。
 
-> **状態: フェーズ 1（Cloud Run 構成）の実装が完了し、dev を実環境で検証済み（2026-11-24）。** apply、HTTPS、擬似障害でのバーンレートのアラートの発火と復旧、ダッシュボード、CI の WIF 認証と apply、destroy まで確認しました。**prod、外部 LB と Cloud Armor、CI でゼロからの構築は、未検証です。** 検証した範囲と、していない範囲、実機で見つかった問題は、[下の表](#検証状況)に書いています。
+> **状態: Cloud Run 構成（フェーズ 1）と、GKE Autopilot 構成（フェーズ 2、`compute = "gke"`）を、dev で実環境検証済み**（Cloud Run: 2026-11-24、GKE: 2026-12-02）。apply、応答、擬似障害でのバーンレートのアラートの発火、destroy まで確認しました。**prod、外部 LB と Cloud Armor（Cloud Run 構成）、GKE の HTTPS、CI からの GKE は、未検証です。** 検証した範囲と、していない範囲、実機で見つかった問題は、[下の表](#検証状況)に書いています。
 
 ## 構成
 
@@ -63,6 +63,8 @@ ENV=dev terragrunt destroy                 # 検証が終わったら、必ず�
 
 destroy 後は、Secret Manager、サービスアカウント、Artifact Registry、ログ バケット、LB、静的 IP、予約アドレスが残っていないかを、確認してください。残る課金の要因は、ほぼありません（state 用の GCS バケットと、`bootstrap/wif` は、意図して残します）。
 
+`compute = "gke"` の場合は、先に **Ingress だけを削除**し、LB の部品（転送ルール、NEG）が消えるのを待ってから、全体を destroy してください（クラスタを先に消すと、LB の部品が残る恐れがある）。実機では、`kubectl delete ingress` の約 2 分半で、すべて消えた。Service Networking の接続は、Cloud SQL を削除した直後は、公式の待ち期間（最大 4 日）で失敗する。Cloud SQL が削除済みの dev では、上の peering の直接削除で、通った（3 回とも）。
+
 ### CI の設定（Workload Identity Federation）
 
 1. 初回のみ、手元から `bootstrap/wif` を apply します（ローカル state）。
@@ -99,6 +101,32 @@ dev 環境を、実際の GCP（無料トライアル、東京）に apply し�
 | CI の WIF 認証と apply（dev） | main へのマージで、`environment: dev` のトークンによる WIF 認証と apply に成功（アラートポリシー 5 件の更新） |
 | destroy | 一度では完了しなかった。手順は、[destroy の注意](#destroy-の注意)に書いた |
 
+### GKE Autopilot（`compute = "gke"`、dev）の検証結果
+
+2026-12-02（時刻は UTC）。手元の apply で、Cloud SQL・GKE Autopilot・外部 Application Load Balancer（Ingress）を作り、擬似障害を起こして destroy しました。
+
+| 確認済み | 内容 |
+| --- | --- |
+| apply | 50 リソース。**初回は 2 件のエラーで途中で止まり**（下記）、再 apply（03:48:41〜03:52:27、約 3 分 46 秒）で完了。初回の開始時刻は、記録していない |
+| HTTP | LB の IP への `http://` が 200（03:57〜03:59 に 6 回、すべて 200）。**HTTPS は、ドメインが無いため未検証**（設計上、HTTP のみ） |
+| Pod → Cloud SQL | Pod から、Cloud SQL の private IP の 5432 へ、TCP で到達できた（`nc` が open） |
+| Terraform の `kubernetes` プロバイダ | **DNS エンドポイントに、IAM のトークンで接続できた**。クラスタの CA の指定は不要で、証明書の検証も通った。IP の許可リストは、使っていない（`gke_master_authorized_cidrs` は空） |
+| LB のメトリクスと SLO のフィルタ | `response_code_class` は **INT64**（値は 200 / 500）。SLO の `bad_service_filter` と同じ条件で、5xx を 528 件取得できた（注入は 600 回。差の原因は未確認） |
+| バーンレートのアラート（発火） | 注入の約 5〜10 分後に、4 通のメール（`[ALERT - Critical] [page]` が 5m と 1h、`[ALERT - Warning] [ticket]` が 30m と 6h）。Cloud Run 構成と、同じ形 |
+| destroy | Ingress の削除から、転送ルールは約 1 分、NEG は約 2 分 20 秒で消えた。そのあとの全体の destroy は、Service Networking の接続で失敗し、peering の直接削除で完了（下の「destroy の注意」）。**残存確認で、GKE・LB の部品・ディスク・サービスアカウントなど、残りはなかった** |
+
+実機で見つかった問題（モックのテストでは、見つからなかったもの）:
+
+1. **Workload Identity のプールが無い、というエラー**: `modules/gke` の `workload_pool` の出力が、クラスタに依存しておらず、プール（クラスタの作成時に作られる）より先に、IAM の紐づけが走った。出力にクラスタへの依存を付けて修正。
+2. **名前空間の作成が `the server is currently unable to handle the request`**: クラスタの作成直後で、コントロールプレーンが、まだ処理できなかった。再 apply で解消（待てば通る）。
+
+| 未検証（GKE） | 理由・備考 |
+| --- | --- |
+| アラートの解決、ダッシュボードの GKE 用のタイルの画面表示 | 解決は、Cloud Run 構成で確認済みの同じポリシー。Pod の CPU のメトリクスは、定義の存在だけ確認した |
+| prod、GKE の HTTPS、Gateway API | 設計上、GKE の外部公開は Ingress（公式でメンテナンスモード）。Gateway API は、将来の拡張 |
+| CI からの GKE の plan / apply | DNS エンドポイントなら、技術的には可能な見込みだが、未検証。apply 用 SA に、GKE のロールは足していない |
+| 費用の実績 | 請求への反映を待って、`docs/cost.md` に記録する |
+
 ### 実機で見つかった問題
 
 単体テスト（モック）では、見つからなかったものです。
@@ -132,7 +160,7 @@ dev 環境を、実際の GCP（無料トライアル、東京）に apply し�
 | --- | --- | --- |
 | 0 | 要件定義・基本設計 | 完了 |
 | 1 | Cloud Run 構成の実装 | 完了（実機未検証） |
-| 2 | GKE Autopilot の追加 | 設計済み（実装は未着手） |
+| 2 | GKE Autopilot の追加 | 完了（dev で実機検証済み。prod・HTTPS・CI は未検証） |
 | 3 | 実機検証と実績の記録 | dev は完了（費用の実績は約 11 円、`docs/cost.md`）。prod・外部 LB と Cloud Armor は未検証 |
 
 ## ライセンス
