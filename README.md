@@ -6,18 +6,17 @@ Google Cloud 上の Web アプリ向けインフラを、Terraform / Terragrunt 
 
 ## 構成
 
-Cloud Run + Cloud SQL（PostgreSQL、private IP のみ）+ VPC + SLO ベースの監視。任意で、外部 HTTPS LB と Cloud Armor。
+Cloud Run **または** GKE Autopilot（変数 `compute` で切り替え。既定は `cloudrun`）+ Cloud SQL（PostgreSQL、private IP のみ）+ VPC + SLO ベースの監視。Cloud Run 構成では、任意で、外部 HTTPS LB と Cloud Armor。
 
 | 項目 | 内容 |
 | --- | --- |
 | ネットワーク | カスタム VPC、Cloud Run 用サブネット（Direct VPC egress）、Cloud SQL 用の private services access。Cloud NAT は既定で作らない |
-| コンピュート | Cloud Run（専用サービスアカウント、起動プローブ、scale-to-zero 対応）。URL は `*.run.app`（HTTPS） |
+| コンピュート | `compute = "cloudrun"`: Cloud Run（専用サービスアカウント、起動プローブ、scale-to-zero 対応）。URL は `*.run.app`（HTTPS）。<br>`compute = "gke"`: GKE Autopilot（Deployment + HPA、Workload Identity）+ 外部 Application Load Balancer（Ingress）。**HTTP のみ**（ドメインが要るため）。Kubernetes API は、DNS エンドポイント（IAM で守る）。[設計](docs/design.md) |
 | DB | Cloud SQL for PostgreSQL 16（private IP のみ、暗号化接続のみ）。パスワードは Terraform で生成して Secret Manager に格納し、Cloud Run に参照で注入 |
-| 監視 | Cloud Monitoring の SLO（可用性 99.5%、レイテンシ「500ms 以内が 95%」）、バーンレートのアラート（緊急 / チケット）、ダッシュボード。原因系のアラームは、DB のディスクだけ |
+| 監視 | Cloud Monitoring の SLO（可用性 99.5%、レイテンシ「500ms 以内が 95%」）、バーンレートのアラート（緊急 / チケット）、ダッシュボード。原因系のアラームは、DB のディスクだけ。SLI の元データは、`cloudrun` では Cloud Run のメトリクス、`gke` では LB のメトリクス |
 | CI/CD | GitHub Actions（fmt / validate / lint / trivy / test、PR で plan、main→dev、タグ→prod）。認証は Workload Identity Federation（長期キーなし） |
 | 任意機能 | 外部 HTTPS LB + Cloud Armor（`enable_lb`、既定は無効。ドメインが必要） |
 
-GKE Autopilot は、第 2 段階として追加する予定です（設計済み・実装は未着手。`compute = "gke"` の変数で切り替える。[設計](docs/design.md)）。
 
 ## ドキュメント
 
@@ -27,7 +26,7 @@ GKE Autopilot は、第 2 段階として追加する予定です（設計済み
 | [docs/design.md](docs/design.md) | 基本設計（構成図、モジュール、セキュリティ、検証計画） |
 | [docs/adr/](docs/adr/) | 設計判断の記録（7 件） |
 | [docs/slo.md](docs/slo.md) | SLO の定義と、アラームごとの一次対応（runbook） |
-| [docs/cost.md](docs/cost.md) | 費用の要因（金額は未確認。実績はフェーズ 3 で記録） |
+| [docs/cost.md](docs/cost.md) | 費用の要因、稼働時間の記録、請求の実績（Cloud Run 構成は記録済み。GKE 構成は、請求の反映待ち） |
 
 ## 使い方
 
@@ -45,6 +44,7 @@ ENV=dev terragrunt destroy                 # 検証が終わったら、必ず�
 
 - リージョンは `GCP_REGION` で変更できます（既定: `asia-northeast1`）。
 - 環境の差分は、`dev.tfvars` / `prod.tfvars` だけです。
+- **GKE Autopilot を使う場合**は、`TF_VAR_compute=gke` を付けます（例: `ENV=dev TF_VAR_compute=gke terragrunt apply`）。**手元の apply が前提**です（CI は `cloudrun` を扱う）。Kubernetes API には、DNS エンドポイントと IAM で接続します（`gcloud container clusters get-credentials <クラスタ名> --region <リージョン> --dns-endpoint`）。IP の許可リストを併用したいときだけ、`TF_VAR_gke_master_authorized_cidrs`（`{ 名前 = "<CIDR>" }`）を、実行時に渡します（リポジトリには書かない）。
 - prod は、CI の承認ゲート（タグ `v*` と GitHub Environment）で apply する想定です。
 
 ### destroy の注意
@@ -84,11 +84,11 @@ destroy 後は、Secret Manager、サービスアカウント、Artifact Registr
 
 ## 検証状況
 
-dev 環境を、実際の GCP（無料トライアル、東京）に apply し、擬似障害を起こして destroy するまでを、検証しました（2026-11-24。時刻は UTC）。
+**Cloud Run 構成**: dev 環境を、実際の GCP（無料トライアル、東京）に apply し、擬似障害を起こして destroy するまでを、検証しました（2026-11-24。時刻は UTC）。GKE 構成は、この表のあと（[GKE Autopilot の検証結果](#gke-autopilotcompute--gkedevの検証結果)）です。
 
 | 確認済み | 内容 |
 | --- | --- |
-| 静的チェック・単体テスト | `terraform fmt` / `validate`、`terragrunt hcl fmt`、tflint、trivy、actionlint、`terraform test` 30 件（モックプロバイダ） |
+| 静的チェック・単体テスト | `terraform fmt` / `validate`、`terragrunt hcl fmt`、tflint、trivy、actionlint、`terraform test` 45 件（モックプロバイダ） |
 | state バケット | Terragrunt 0.77.22 が、GCS バケットを自動作成（東京、均一なバケットレベルのアクセス、バージョニング有効）。ADR 0001 |
 | CI でゼロから apply（dev） | main へのマージ（PR #16）で起動。apply 用 SA（Environment `dev`）が、37 リソースを、エラーなしで作成（約 12 分、2026-11-26）。ロールは足りた |
 | apply（手元） | 37 リソース、12:57:43〜13:11:09（約 13 分 26 秒）。Service Networking と Cloud SQL（`db-f1-micro`）を含め、一度で成功 |
@@ -153,15 +153,17 @@ dev 環境を、実際の GCP（無料トライアル、東京）に apply し�
 - provider の lock ファイル（`.terraform.lock.hcl`、ルートと `bootstrap/wif`）をコミットしています（linux / darwin の amd64・arm64 のハッシュ入り）。provider を更新するときは、Dependabot の PR で、lock も更新されることを確認してください。
 - apply 用のサービスアカウントのロールは、広めです（オーナー / エディタは付けていません）。実運用では絞り込んでください（ADR 0006）。
 - 公開リポジトリのため、プロジェクト ID、メールアドレスなどは、コードに書かず、環境変数と GitHub Secrets で渡します。
+- 手元の apply 中に、同じ環境へ CI の plan が重なると、state のロックで失敗します（実機で発生）。apply が終わってから、CI を再実行すれば通ります。
+- GKE の外部公開は、GKE の Ingress です。公式で、メンテナンスモード（新機能の追加なし）とされています。Gateway API への移行は、将来の拡張です。LB の SLI は、「プロジェクトに LB が 1 つだけ」の前提です（[docs/slo.md](docs/slo.md)）。
 
 ## フェーズ
 
 | フェーズ | 内容 | 状態 |
 | --- | --- | --- |
 | 0 | 要件定義・基本設計 | 完了 |
-| 1 | Cloud Run 構成の実装 | 完了（実機未検証） |
+| 1 | Cloud Run 構成の実装 | 完了（dev で実機検証済み。prod・外部 LB は未検証） |
 | 2 | GKE Autopilot の追加 | 完了（dev で実機検証済み。prod・HTTPS・CI は未検証） |
-| 3 | 実機検証と実績の記録 | dev は完了（費用の実績は約 11 円、`docs/cost.md`）。prod・外部 LB と Cloud Armor は未検証 |
+| 3 | 実機検証と実績の記録 | dev は完了。費用の実績: Cloud Run 構成は約 11 円（2 回の合計。`docs/cost.md`）、GKE 構成は請求の反映待ち。prod・外部 LB と Cloud Armor は未検証 |
 
 ## ライセンス
 MIT
