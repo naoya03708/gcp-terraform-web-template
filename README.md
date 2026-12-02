@@ -1,8 +1,36 @@
 # GCP Terraform Web Template
 
+[![terraform-ci](https://github.com/naoya03708/gcp-terraform-web-template/actions/workflows/terraform-ci.yml/badge.svg)](https://github.com/naoya03708/gcp-terraform-web-template/actions/workflows/terraform-ci.yml)
+
 Google Cloud 上の Web アプリ向けインフラを、Terraform / Terragrunt で再利用できるテンプレートです。[AWS 版](https://github.com/naoya03708/aws-terraform-web-template)の GCP 版にあたります。
 
 > **状態: Cloud Run 構成（フェーズ 1）と、GKE Autopilot 構成（フェーズ 2、`compute = "gke"`）を、dev で実環境検証済み**（Cloud Run: 2026-11-24、GKE: 2026-12-02）。apply、応答、擬似障害でのバーンレートのアラートの発火、destroy まで確認しました。**prod、外部 LB と Cloud Armor（Cloud Run 構成）、GKE の HTTPS、CI からの GKE は、未検証です。** 検証した範囲と、していない範囲、実機で見つかった問題は、[下の表](#検証状況)に書いています。
+
+## 特徴
+
+- **Cloud Run と GKE Autopilot を、変数 1 つで切り替え**（`compute`）。VPC・Cloud SQL・監視は共有（[ADR 0007](docs/adr/0007-compute-switching-variable-vs-separate-root.md)）
+- **SLO ベースの監視**: ネイティブの SLO、バーンレートのアラート（緊急 / チケット）、ダッシュボード。擬似障害で、発火を実機確認
+- **キーなしの認証**: GitHub Actions は Workload Identity Federation。plan 用と apply 用の SA を分離（[ADR 0006](docs/adr/0006-workload-identity-federation-and-sa-scope.md)）
+- **設計判断の記録**: ADR 7 件。実機でしか分からなかった問題も、README に記録
+- **品質ゲート**: fmt / validate / tflint / trivy / `terraform test`（モックプロバイダ）、lock ファイル、devcontainer
+- **検証していない範囲を明記**（prod、外部 LB と Cloud Armor、GKE の HTTPS など）
+
+## 構成図
+
+```mermaid
+flowchart LR
+  user([クライアント]) -->|"HTTPS (cloudrun)"| run["Cloud Run<br/>Direct VPC egress"]
+  user -->|"HTTP (gke)"| lb["外部 Application LB<br/>Ingress"] --> gke["GKE Autopilot<br/>Deployment + HPA"]
+  subgraph vpc["VPC"]
+    run -->|private IP| sql[("Cloud SQL<br/>PostgreSQL")]
+    gke -->|private IP| sql
+  end
+  run & gke -.->|参照| sm["Secret Manager"]
+  run & lb --> mon["Cloud Monitoring<br/>SLO / アラート / ダッシュボード"]
+  mon -->|"page / ticket"| notif["通知チャネル"]
+```
+
+`compute` で、Cloud Run と GKE のどちらか一方を作ります。詳細は [docs/design.md](docs/design.md)。
 
 ## 構成
 

@@ -1,13 +1,13 @@
 # 基本設計書
 
-状態: **フェーズ 1（Cloud Run 構成）は dev で実機検証済み**（GKE Autopilot は設計のみ）
+状態: **フェーズ 1（Cloud Run 構成）とフェーズ 2（GKE Autopilot 構成）は、dev で実機検証済み**（未検証の範囲は README の「検証状況」）
 要件: [requirements.md](requirements.md) / 設計判断: [adr/](adr/)
 
 > 「実装時に確認」と書いた項目は、GCP の仕様・料金・プロバイダの対応状況を、実装の段階で確認してから確定する。未確認のまま断定しない。
 
 ## 1. 全体構成
 
-### 1.1 第1段階: Cloud Run
+### 1.1 `compute = "cloudrun"`（既定）
 
 ```mermaid
 flowchart LR
@@ -23,21 +23,22 @@ flowchart LR
   mon -->|page / ticket| notif["通知チャネル"]
 ```
 
-### 1.2 第2段階: GKE Autopilot（追加）
+### 1.2 `compute = "gke"`（GKE Autopilot）
 
 ```mermaid
 flowchart LR
-  user([クライアント]) -->|HTTPS| lb["外部 LB<br/>(Gateway / Ingress)"]
+  user([クライアント]) -->|HTTP| lb["外部 Application LB<br/>(Ingress)"]
   lb --> gke["GKE Autopilot<br/>Deployment + HPA"]
   subgraph vpc["同じ VPC"]
-    gke -->|private IP| sql[("Cloud SQL<br/>(第1段階と共有可能)")]
+    gke -->|private IP| sql[("Cloud SQL")]
   end
-  gke --> mon["Cloud Monitoring<br/>(同じ SLO / アラート)"]
+  op([運用者 / Terraform]) -->|"IAM（DNS エンドポイント）"| gke
+  lb --> mon["Cloud Monitoring<br/>(LB のメトリクスで SLO / アラート)"]
 ```
 
-第2段階は、ネットワーク・DB・監視を第1段階と共有し、コンピュートだけを足す（[ADR 0004](adr/0004-compute-cloud-run-then-gke.md)）。
+ネットワーク・DB・監視は、`cloudrun` と共有し、コンピュートだけを切り替える（[ADR 0004](adr/0004-compute-cloud-run-then-gke.md)、[ADR 0007](adr/0007-compute-switching-variable-vs-separate-root.md)）。外部公開は、ドメインが要る HTTPS ではなく、HTTP のみ。
 
-## 2. リポジトリ構成（予定）
+## 2. リポジトリ構成
 
 ```
 .
@@ -50,7 +51,8 @@ flowchart LR
 │   ├── cloudsql/           # Cloud SQL (PostgreSQL)、Secret Manager
 │   ├── armor/              # 外部 LB + Cloud Armor（enable_lb / enable_armor）
 │   ├── monitoring/         # SLO、バーンレートのアラート、ダッシュボード、通知
-│   └── gke/                # 第2段階
+│   ├── gke/                # GKE Autopilot クラスタ、ノード用 SA（compute = gke）
+│   └── gke_app/            # Kubernetes のリソース（Deployment、HPA、Service、Ingress）
 ├── bootstrap/wif/          # Workload Identity Federation（初回のみ手動 apply）
 ├── tests/*.tftest.hcl      # terraform test（モックプロバイダ）
 ├── .github/workflows/      # CI / plan / deploy
