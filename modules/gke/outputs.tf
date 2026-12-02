@@ -15,8 +15,10 @@ output "cluster_ca_certificate" {
 }
 
 output "workload_pool" {
-  description = "Workload Identity のプール名（<project>.svc.id.goog）"
+  description = "Workload Identity のプール名（<project>.svc.id.goog）。プールは、クラスタの作成時に作られるため、クラスタに依存させる（依存が無いと、IAM の紐づけが先に走って失敗する）"
   value       = "${var.project_id}.svc.id.goog"
+
+  depends_on = [google_container_cluster.this]
 }
 
 output "node_service_account_email" {
