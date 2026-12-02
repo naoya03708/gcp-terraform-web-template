@@ -130,11 +130,10 @@ AWS 版では、メトリクスの計算式を自前で組み、ダッシュボ�
 - 以前は、「GitHub Actions の IP が承認済みネットワークに入らないため、CI から Kubernetes API に届かない」ことを理由にしていた。**DNS エンドポイント（IAM で守る）を採用したため、この理由は、技術的には解消した**（ただし、CI から実際に動くかは、未検証）。
 - それでも、足さない理由: `roles/container.admin` は、Kubernetes API のオブジェクトも全権で操作できる見込みで（公式で未確認）、CI の権限としては強い。CI から GKE を扱うときは、必要最小のロールを、公式で確認して決める（クラスタの管理だけなら、`roles/container.clusterAdmin` が候補。Kubernetes のリソースの操作には、RBAC の権限も要る）。
 
-#### 未確認（実機で確認する）
-- Pod からの Cloud SQL（private IP）への到達性。
-- Terraform の `kubernetes` プロバイダの、初回の apply と destroy。
-- LB のメトリクスを使った SLO のフィルタ、バーンレートのアラートの動作。
-- Gateway の削除後に、LB や、ヘルスチェックなどが残らないか（残存確認の対象に追加）。
+#### 実機の結果（2026-12-02）と、未確認
+- **確認済み**: Pod から Cloud SQL（private IP）への到達。`kubernetes` プロバイダの、初回の apply（DNS エンドポイント + IAM のトークン。クラスタの CA は不要）。LB のメトリクスを使った SLO のフィルタと、バーンレートのアラートの発火。destroy 後に、LB・ヘルスチェック・NEG などが残らないこと（先に Ingress を削除した場合）。詳細は README の「GKE Autopilot の検証結果」。
+- 初回の apply で、**Workload Identity のプールの依存の不具合**と、**コントロールプレーンの準備待ち**（再 apply で解消）が見つかった。
+- **未確認**: アラートの解決、GKE 用ダッシュボードのタイルの画面表示、prod、HTTPS（ドメイン無し）、CI からの GKE、Gateway API。
 
 ## 4. セキュリティ設計
 

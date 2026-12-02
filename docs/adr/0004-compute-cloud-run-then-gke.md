@@ -1,6 +1,6 @@
 # 0004. コンピュートは Cloud Run を先に、GKE Autopilot を後から追加する
 
-状態: Accepted
+状態: Accepted（GKE Autopilot の dev 検証は、2026-12-02 に実施。結果は下の「実機の結果」）
 
 ## 背景
 AWS 版の ECS Fargate に最も近いのは Cloud Run（サーバーレスのコンテナ実行）。一方、SRE の案件では Kubernetes（GKE）の経験を求められることも多い。両方を示したいが、作業量と検証の費用が増える。
@@ -24,3 +24,9 @@ AWS 版の ECS Fargate に最も近いのは Cloud Run（サーバーレスの�
 ## トレードオフ
 - 第2段階が完了するまでは、Kubernetes の実績としては示せない。
 - SLI の元データが、Cloud Run と GKE（LB のメトリクス）で異なる。監視モジュールに、compute に応じた分岐を持たせる必要がある（ADR 0007）。
+
+## 実機の結果（2026-12-02）
+- Kubernetes のリソースを、Terraform の `kubernetes` プロバイダで管理する方式は、**クラスタと同じ apply で動いた**。ただし、初回は、コントロールプレーンの準備が間に合わず、名前空間の作成が 503 で失敗した（再 apply で解消）。クラスタの作成と、Kubernetes のリソースの作成の間に、待ちが要る場合がある。
+- 接続は、DNS エンドポイントと IAM のトークンで通った（クラスタの CA の指定は不要）。
+- `kubectl` は、`gcloud container clusters get-credentials --dns-endpoint` で、同じ入口を使える。
+- 初回 apply の別の失敗（Workload Identity のプールの依存）は、出力に `depends_on` を付けて修正した。
